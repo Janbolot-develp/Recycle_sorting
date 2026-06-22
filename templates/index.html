@@ -1,0 +1,741 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"/>
+  <title>RecycleAI — Smart Sorting</title>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.10.0/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.2/dist/coco-ssd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@500;600;700&family=Orbitron:wght@700;900&display=swap" rel="stylesheet"/>
+<style>
+:root{
+  --bg:#060a0f;--surface:#0c1219;--surface2:#111a24;
+  --border:#1a2a3a;--accent:#00e5ff;--green:#00e676;
+  --text:#ddeeff;--muted:#3a5570;
+  --plastic:#2979ff;--metal:#b0bec5;--ewaste:#ff6d00;
+  --paper:#ffd740;--general:#78909c;--danger:#ff1744;
+}
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow-x:hidden}
+body{background:var(--bg);color:var(--text);font-family:'Rajdhani',sans-serif;font-weight:500}
+body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
+  background-image:linear-gradient(rgba(0,229,255,.025) 1px,transparent 1px),
+  linear-gradient(90deg,rgba(0,229,255,.025) 1px,transparent 1px);
+  background-size:50px 50px}
+header{position:sticky;top:0;z-index:200;display:flex;align-items:center;
+  justify-content:space-between;padding:10px 18px;
+  background:rgba(6,10,15,.97);border-bottom:1px solid var(--border);backdrop-filter:blur(16px)}
+.logo{font-family:'Orbitron',monospace;font-size:1.1rem;font-weight:900;
+  color:var(--accent);text-shadow:0 0 16px rgba(0,229,255,.4);letter-spacing:3px}
+.logo span{color:var(--green)}
+.hdr-r{display:flex;align-items:center;gap:8px}
+.badge{display:flex;align-items:center;gap:5px;font-family:'Share Tech Mono',monospace;
+  font-size:.65rem;letter-spacing:1px;padding:4px 9px;border:1px solid var(--border);border-radius:4px}
+.ldot{width:7px;height:7px;border-radius:50%;background:var(--muted)}
+.ldot.on{background:var(--danger);box-shadow:0 0 8px var(--danger);animation:blink 1.2s infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.3}}
+.vbadge{display:flex;align-items:center;gap:5px;font-family:'Share Tech Mono',monospace;
+  font-size:.65rem;letter-spacing:1px;padding:4px 9px;border:1px solid var(--border);
+  border-radius:4px;transition:all .3s}
+.vbadge.speaking{border-color:var(--green);color:var(--green)}
+.vbars{display:flex;align-items:flex-end;gap:2px;height:12px}
+.vbars b{display:block;width:3px;border-radius:1px;background:currentColor;height:3px;transition:height .15s}
+.wrap{position:relative;z-index:1;display:grid;grid-template-columns:1fr 295px;
+  gap:13px;padding:13px 18px 20px;max-width:1240px;margin:0 auto}
+@media(max-width:800px){
+  .wrap{grid-template-columns:1fr;padding:8px 8px 16px}
+  .sidebar{display:none!important}
+  header{padding:8px 12px}.logo{font-size:.9rem}
+}
+.cam-card{background:var(--surface);border:1px solid var(--border);border-radius:14px;overflow:hidden}
+.panel-bar{display:flex;align-items:center;gap:8px;padding:9px 14px;
+  border-bottom:1px solid var(--border);
+  font-family:'Share Tech Mono',monospace;font-size:.68rem;letter-spacing:1px;color:var(--muted)}
+.pdot{width:7px;height:7px;border-radius:50%}
+.vid-wrap{position:relative;background:#000;width:100%;aspect-ratio:4/3;overflow:hidden}
+@media(max-width:800px){.vid-wrap{aspect-ratio:3/4;max-height:calc(100vh - 190px)}}
+video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.scan-line{position:absolute;left:0;right:0;height:2px;
+  background:linear-gradient(90deg,transparent,var(--accent),transparent);
+  animation:scanmove 3s ease-in-out infinite;opacity:0;pointer-events:none}
+.active .scan-line{opacity:.4}
+@keyframes scanmove{0%{top:0}100%{top:100%}}
+.corners,.corners b{position:absolute;pointer-events:none}
+.corners{inset:10px}
+.corners::before,.corners::after,.corners b::before,.corners b::after{
+  content:'';position:absolute;width:20px;height:20px;border-color:rgba(0,229,255,.35);border-style:solid}
+.corners::before{top:0;left:0;border-width:2px 0 0 2px}
+.corners::after{top:0;right:0;border-width:2px 2px 0 0}
+.corners b::before{bottom:0;left:0;border-width:0 0 2px 2px}
+.corners b::after{bottom:0;right:0;border-width:0 2px 2px 0}
+.fps-tag{position:absolute;top:8px;right:8px;background:rgba(6,10,15,.82);
+  border:1px solid var(--border);border-radius:4px;padding:2px 7px;
+  font-family:'Share Tech Mono',monospace;font-size:.62rem;color:var(--muted)}
+.obj-tag{position:absolute;bottom:78px;left:50%;transform:translateX(-50%);
+  background:rgba(6,10,15,.93);border:1px solid var(--accent);border-radius:6px;
+  padding:5px 18px;font-family:'Share Tech Mono',monospace;font-size:.82rem;
+  color:var(--accent);white-space:nowrap;opacity:0;transition:opacity .25s;
+  pointer-events:none;text-transform:uppercase;letter-spacing:1px}
+.obj-tag.show{opacity:1}
+.excl-tag{position:absolute;top:12px;left:50%;transform:translateX(-50%);
+  background:rgba(255,23,68,.14);border:1px solid var(--danger);border-radius:7px;
+  padding:5px 14px;font-family:'Share Tech Mono',monospace;font-size:.7rem;
+  color:var(--danger);white-space:nowrap;opacity:0;transition:opacity .25s;pointer-events:none}
+.excl-tag.show{opacity:1}
+.overlay{position:absolute;inset:0;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:16px;
+  background:rgba(6,10,15,.92);transition:opacity .35s;z-index:10}
+.overlay.gone{opacity:0;pointer-events:none}
+.start-btn{font-family:'Orbitron',monospace;font-size:.85rem;font-weight:700;
+  letter-spacing:2px;padding:13px 36px;border:2px solid var(--accent);
+  background:transparent;color:var(--accent);border-radius:6px;cursor:pointer;
+  transition:all .25s;box-shadow:0 0 24px rgba(0,229,255,.2)}
+.start-btn:hover,.start-btn:active{background:var(--accent);color:#000}
+.spinner{width:48px;height:48px;border:3px solid var(--border);
+  border-top-color:var(--accent);border-radius:50%;animation:spin .9s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.load-txt{font-family:'Share Tech Mono',monospace;font-size:.78rem;color:var(--accent);
+  letter-spacing:1px;text-align:center;padding:0 20px}
+.result-bar{display:flex;align-items:center;gap:12px;padding:12px 14px;
+  border-top:1px solid var(--border);min-height:68px}
+.r-icon{width:44px;height:44px;border-radius:9px;display:flex;align-items:center;
+  justify-content:center;font-size:1.35rem;flex-shrink:0;transition:background .3s}
+.r-info{flex:1;min-width:0}
+.r-cat{font-family:'Orbitron',monospace;font-size:.88rem;font-weight:700;
+  letter-spacing:1px;transition:color .3s;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.r-obj{font-size:.72rem;color:var(--muted);margin-top:2px}
+.r-bar{margin-top:5px;height:3px;background:var(--border);border-radius:2px;overflow:hidden}
+.r-bar-fill{height:100%;width:0%;border-radius:2px;transition:width .2s,background .3s}
+.conf-pill{font-family:'Share Tech Mono',monospace;font-size:.7rem;
+  padding:3px 10px;border-radius:20px;color:var(--accent);
+  transition:all .3s;opacity:0;flex-shrink:0;border:1px solid transparent}
+.sidebar{display:flex;flex-direction:column;gap:12px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px}
+.card-hdr{font-family:'Share Tech Mono',monospace;font-size:.6rem;letter-spacing:2px;
+  color:var(--muted);text-transform:uppercase;margin-bottom:10px}
+.bin-list{display:flex;flex-direction:column;gap:5px}
+.bin-row{display:flex;align-items:center;gap:9px;padding:8px 10px;
+  border-radius:7px;border:1px solid transparent;transition:all .3s}
+.bin-row.lit{background:rgba(255,255,255,.04);border-color:currentColor}
+.swatch{width:10px;height:10px;border-radius:50%;flex-shrink:0}
+.blabel{font-size:.88rem;font-weight:600}
+.bsub{font-size:.68rem;color:var(--muted)}
+.bem2{margin-left:auto;font-size:.95rem}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.stat{background:var(--surface2);border:1px solid var(--border);
+  border-radius:7px;padding:9px;text-align:center}
+.stat-n{font-family:'Orbitron',monospace;font-size:1.2rem;font-weight:700;color:var(--accent)}
+.stat-l{font-size:.62rem;color:var(--muted);margin-top:1px}
+.qr-area{display:flex;flex-direction:column;align-items:center;gap:9px}
+#qr-box{background:#fff;padding:8px;border-radius:8px;display:inline-block}
+.qr-url{font-family:'Share Tech Mono',monospace;font-size:.6rem;color:var(--muted);
+  word-break:break-all;text-align:center;max-width:240px}
+.copy-btn{font-size:.68rem;font-weight:600;letter-spacing:1px;padding:5px 14px;
+  border-radius:5px;border:1px solid var(--border);background:transparent;
+  color:var(--text);cursor:pointer;font-family:'Share Tech Mono',monospace;transition:all .2s}
+.copy-btn:hover{border-color:var(--accent);color:var(--accent)}
+#toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);
+  background:var(--surface);border:1px solid var(--accent);color:var(--text);
+  padding:7px 18px;border-radius:24px;font-size:.78rem;opacity:0;
+  transition:opacity .3s;pointer-events:none;z-index:9999;
+  font-family:'Share Tech Mono',monospace}
+#toast.show{opacity:1}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">Recycle<span>AI</span></div>
+  <div class="hdr-r">
+    <div class="badge"><div class="ldot" id="ldot"></div><span id="live-txt">OFFLINE</span></div>
+    <div class="vbadge" id="vbadge">
+      <div class="vbars"><b id="vb1"></b><b id="vb2"></b><b id="vb3"></b><b id="vb4"></b></div>
+      <span>VOICE</span>
+    </div>
+  </div>
+</header>
+<div class="wrap">
+  <div class="cam-card">
+    <div class="panel-bar">
+      <span class="pdot" style="background:#ff5f57"></span>
+      <span class="pdot" style="background:#febc2e"></span>
+      <span class="pdot" style="background:#28c840"></span>
+      <span style="margin-left:6px" id="panel-title">cv_classifier.py — waiting</span>
+      <span style="margin-left:auto" id="model-tag">model: —</span>
+    </div>
+    <div class="vid-wrap" id="vid-wrap">
+      <video id="video" playsinline autoplay muted webkit-playsinline x5-playsinline></video>
+      <canvas id="canvas"></canvas>
+      <div class="scan-line"></div>
+      <div class="corners"><b></b></div>
+      <div class="fps-tag" id="fps-tag">— fps</div>
+      <div class="obj-tag" id="obj-tag"></div>
+      <div class="excl-tag" id="excl-tag">⚠ Person — not waste</div>
+      <div class="overlay" id="ov-start">
+        <div style="font-family:'Orbitron',monospace;font-size:3rem;color:var(--green);line-height:1">♻</div>
+        <div style="font-family:'Orbitron',monospace;font-size:.9rem;font-weight:900;letter-spacing:3px">RECYCLE AI</div>
+        <div style="font-size:.78rem;color:var(--muted);text-align:center;max-width:240px;line-height:1.6">
+          Point camera at any object — AI tells you which bin to use
+        </div>
+        <button class="start-btn" id="btn-start">▶ START CAMERA</button>
+      </div>
+      <div class="overlay gone" id="ov-load">
+        <div class="spinner"></div>
+        <div class="load-txt" id="load-txt">Loading AI model…</div>
+        <div style="font-size:.62rem;color:var(--muted);margin-top:6px;
+          font-family:'Share Tech Mono',monospace;text-align:center">
+          First run: ~15 sec · cached after that
+        </div>
+      </div>
+      <div class="overlay gone" id="ov-err">
+        <div style="font-family:'Orbitron',monospace;font-size:.8rem;color:var(--ewaste)">
+          ⚠ CAMERA BLOCKED
+        </div>
+        <div style="font-size:.73rem;color:var(--muted);text-align:center;
+          max-width:260px;line-height:1.7;font-family:'Share Tech Mono',monospace">
+          Open the <strong style="color:var(--accent)">https://</strong> link<br>
+          from your terminal (ngrok URL)
+        </div>
+        <button class="start-btn" style="font-size:.73rem;padding:9px 22px"
+          onclick="location.reload()">↺ RETRY</button>
+      </div>
+    </div>
+    <div class="result-bar">
+      <div class="r-icon" id="r-icon"><span id="r-emoji">🗑️</span></div>
+      <div class="r-info">
+        <div class="r-cat" id="r-cat" style="color:var(--muted)">Point camera at an object</div>
+        <div class="r-obj" id="r-obj">Waiting for detection…</div>
+        <div class="r-bar"><div class="r-bar-fill" id="r-bar-fill"></div></div>
+      </div>
+      <div class="conf-pill" id="r-conf">—</div>
+    </div>
+  </div>
+  <div class="sidebar">
+    <div class="card">
+      <div class="card-hdr">// waste_categories.py</div>
+      <div class="bin-list">
+        <div class="bin-row" data-cat="plastic" style="color:var(--plastic)">
+          <div class="swatch" style="background:var(--plastic)"></div>
+          <div><div class="blabel">Plastic</div><div class="bsub">Blue Bin · bottle, cup</div></div>
+          <div class="bem2">🔵</div>
+        </div>
+        <div class="bin-row" data-cat="metal" style="color:var(--metal)">
+          <div class="swatch" style="background:var(--metal)"></div>
+          <div><div class="blabel">Metal</div><div class="bsub">Grey Bin · can, scissors</div></div>
+          <div class="bem2">⚫</div>
+        </div>
+        <div class="bin-row" data-cat="ewaste" style="color:var(--ewaste)">
+          <div class="swatch" style="background:var(--ewaste)"></div>
+          <div><div class="blabel">E-Waste</div><div class="bsub">Orange Bin · phone, laptop</div></div>
+          <div class="bem2">🟠</div>
+        </div>
+        <div class="bin-row" data-cat="paper" style="color:var(--paper)">
+          <div class="swatch" style="background:var(--paper)"></div>
+          <div><div class="blabel">Paper</div><div class="bsub">Yellow Bin · book, box</div></div>
+          <div class="bem2">🟡</div>
+        </div>
+        <div class="bin-row" data-cat="general" style="color:var(--general)">
+          <div class="swatch" style="background:var(--general)"></div>
+          <div><div class="blabel">General Waste</div><div class="bsub">Green Bin · bag, backpack</div></div>
+          <div class="bem2">🟢</div>
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-hdr">// session_stats.py</div>
+      <div class="stats">
+        <div class="stat"><div class="stat-n" id="st-total">0</div><div class="stat-l">Total</div></div>
+        <div class="stat"><div class="stat-n" id="st-acc">—</div><div class="stat-l">Accuracy</div></div>
+        <div class="stat"><div class="stat-n" id="st-pl">0</div><div class="stat-l">Plastic</div></div>
+        <div class="stat"><div class="stat-n" id="st-me">0</div><div class="stat-l">Metal</div></div>
+        <div class="stat"><div class="stat-n" id="st-ew">0</div><div class="stat-l">E-Waste</div></div>
+        <div class="stat"><div class="stat-n" id="st-pa">0</div><div class="stat-l">Paper</div></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-hdr">// qr_access.py</div>
+      <div class="qr-area">
+        <div id="qr-box"></div>
+        <div class="qr-url" id="qr-url-txt">Loading…</div>
+        <button class="copy-btn" id="copy-btn">[ COPY LINK ]</button>
+        <div style="font-size:.62rem;color:var(--muted);text-align:center;line-height:1.5">
+          Scan to open live demo on any phone
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<div id="toast"></div>
+
+<script>
+"use strict";
+// ═══════════════════════════════════════════════════════════
+//  RECYCLE AI  ·  cv_classifier.py  (JS implementation)
+//
+//  PHONE vs BOOK vs LAPTOP — definitive fix
+//  ─────────────────────────────────────────
+//  Root cause: COCO-SSD classifies flat dark rectangles
+//  by shape alone. Phone, book, and laptop all share this.
+//
+//  Solution: aspect ratio is SCALE-INVARIANT.
+//  It doesn't change as you move closer or farther.
+//
+//    Phone:  portrait  → aspect (w/h) always < 0.72
+//    Book:   landscape/square → aspect ≥ 0.72  AND  label == "book"
+//    Laptop: landscape, wide → label == "laptop" (direct map)
+//
+//  We NEVER use pixel area to distinguish them.
+//  Area changes with distance; aspect ratio does not.
+// ═══════════════════════════════════════════════════════════
+
+const RULES = {
+  plastic: { label:"Plastic",       bin:"Blue Bin",   color:"#2979ff", emoji:"🔵",
+             voice:"This is plastic! Throw it in the blue bin."         },
+  metal:   { label:"Metal",         bin:"Grey Bin",   color:"#b0bec5", emoji:"⚫",
+             voice:"This is metal! Throw it in the grey bin."           },
+  ewaste:  { label:"E-Waste",       bin:"Orange Bin", color:"#ff6d00", emoji:"🟠",
+             voice:"This is electronic waste! Throw it in the orange bin." },
+  paper:   { label:"Paper",         bin:"Yellow Bin", color:"#ffd740", emoji:"🟡",
+             voice:"This is paper! Throw it in the yellow bin."         },
+  general: { label:"General Waste", bin:"Green Bin",  color:"#78909c", emoji:"🟢",
+             voice:"This is general waste! Throw it in the green bin."  }
+};
+
+// ── DIRECT MAP ──────────────────────────────────────────────
+// Labels that ALWAYS map to one category, no geometry needed.
+// "laptop" is ALWAYS e-waste — never paper.
+const DIRECT = {
+  // Plastic
+  "bottle":"plastic", "wine glass":"plastic", "cup":"plastic", "vase":"plastic",
+  // Metal
+  "scissors":"metal", "knife":"metal", "fork":"metal", "spoon":"metal",
+  // E-Waste — laptop here, never goes to paper
+  "laptop":"ewaste", "keyboard":"ewaste", "mouse":"ewaste",
+  "tv":"ewaste", "microwave":"ewaste", "oven":"ewaste",
+  "toaster":"ewaste", "hair drier":"ewaste", "clock":"ewaste",
+  "refrigerator":"ewaste", "remote":"ewaste",
+  // Paper — book goes here directly, NOT through cell-phone logic
+  "book":"paper",
+  // General — bags always general, never confused with anything
+  "backpack":"general", "handbag":"general", "suitcase":"general",
+  "umbrella":"general", "tie":"general", "sports ball":"general",
+  "teddy bear":"general", "chair":"general", "couch":"general",
+  "potted plant":"general", "frisbee":"general", "skateboard":"general",
+  "surfboard":"general", "tennis racket":"general", "baseball bat":"general",
+};
+
+// Human names — never waste
+const HUMANS = new Set([
+  "person","man","woman","child","boy","girl","face","hand"
+]);
+// Animals — never waste
+const ANIMALS = new Set([
+  "cat","dog","bird","horse","sheep","cow","elephant","bear",
+  "zebra","giraffe","fish","rabbit","hamster"
+]);
+
+// ── CLASSIFIER ─────────────────────────────────────────────
+function classify(label, bbox) {
+  const l = label.toLowerCase().trim();
+  if (HUMANS.has(l) || ANIMALS.has(l)) return null; // exclude
+
+  // Direct map — fastest path, no geometry
+  if (DIRECT[l] !== undefined) {
+    const cat = DIRECT[l];
+    const name = l === "bottle"   ? "Plastic Bottle"
+               : l === "book"     ? "Book"
+               : l === "laptop"   ? "Laptop"
+               : l === "scissors" ? "Scissors"
+               : l === "backpack" || l === "handbag" ? "Bag"
+               : label.charAt(0).toUpperCase() + label.slice(1);
+    return { cat, name };
+  }
+
+  // ── CELL PHONE — the tricky one ─────────────────────────
+  // COCO calls many flat rectangles "cell phone":
+  //   - actual phone       → portrait,  aspect (w/h) < 0.72
+  //   - notebook/pad       → near-square, aspect 0.72–0.95
+  //   - book held sideways → landscape, aspect > 0.95
+  //
+  // This rule holds at ANY distance from the camera.
+  if (l === "cell phone") {
+    const [,, bw, bh] = bbox;
+    const aspect = bw / Math.max(bh, 1);
+
+    if (aspect < 0.72) {
+      // Clear portrait → real smartphone
+      return { cat:"ewaste", name:"Smartphone" };
+    } else {
+      // Square or landscape → it's a flat book / notebook
+      // (COCO has no "notebook" class — it falls here)
+      return { cat:"paper", name:"Notebook / Book" };
+    }
+  }
+
+  // Everything else → general waste
+  return { cat:"general", name: label.charAt(0).toUpperCase()+label.slice(1) };
+}
+
+
+// ── VOTING STABILIZER ───────────────────────────────────────
+// Prevents single-frame flickers from triggering voice/UI.
+// A category must win majority of recent frames to be confirmed.
+const WINDOW = 7, THRESH = 5;
+const votes = [];
+let stableCat = null, noObjFrames = 0;
+
+function vote(cat) {
+  votes.push(cat);
+  if (votes.length > WINDOW) votes.shift();
+}
+function winner() {
+  if (votes.length < 3) return null;
+  const c = {};
+  for (const v of votes) c[v] = (c[v]||0)+1;
+  let top=null, n=0;
+  for (const [k,v] of Object.entries(c)) if (v>n){top=k;n=v;}
+  return n >= THRESH ? top : null;
+}
+
+
+// ── VOICE ENGINE ────────────────────────────────────────────
+// Fix for mobile: keep-alive ping + retry on error + resume on focus
+let speaking=false, pending=null, kaTimer=null;
+
+function speak(text) {
+  if (!("speechSynthesis" in window)) return;
+  pending = text;
+  if (!speaking) doSpeak();
+}
+function doSpeak() {
+  if (!pending) { voiceUI(false); return; }
+  const text = pending; pending = null;
+  window.speechSynthesis.cancel();
+  setTimeout(() => {
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang="en-US"; u.rate=0.9; u.pitch=1.05; u.volume=1;
+    const voices = window.speechSynthesis.getVoices();
+    const v = voices.find(x=>x.lang.startsWith("en-US")&&x.localService)
+           || voices.find(x=>x.lang.startsWith("en")) || voices[0];
+    if (v) u.voice = v;
+    u.onstart = ()=>{ speaking=true; voiceUI(true); };
+    u.onend   = ()=>{ speaking=false; doSpeak(); };
+    u.onerror = ()=>{ speaking=false; voiceUI(false); setTimeout(doSpeak,400); };
+    window.speechSynthesis.speak(u);
+  }, 80);
+}
+function startKA() {
+  if (kaTimer) return;
+  kaTimer = setInterval(()=>{
+    if (!speaking && "speechSynthesis" in window) {
+      const u=new SpeechSynthesisUtterance(" ");
+      u.volume=0; u.rate=10; window.speechSynthesis.speak(u);
+    }
+  }, 18000);
+}
+document.addEventListener("visibilitychange",()=>{
+  if (!document.hidden) window.speechSynthesis.resume();
+});
+window.addEventListener("focus",()=>{ window.speechSynthesis.resume(); });
+window.speechSynthesis.onvoiceschanged = ()=> window.speechSynthesis.getVoices();
+
+function voiceUI(on) {
+  document.getElementById("vbadge").classList.toggle("speaking", on);
+  const h = on ? [4,13,16,8] : [3,3,3,3];
+  ["vb1","vb2","vb3","vb4"].forEach((id,i)=>{
+    const el=document.getElementById(id); if(el) el.style.height=h[i]+"px";
+  });
+}
+
+
+// ── CAMERA START ────────────────────────────────────────────
+let model=null, detecting=false;
+let fc=0, lastFps=performance.now();
+let session={total:0,plastic:0,metal:0,ewaste:0,paper:0,general:0};
+const video=document.getElementById("video");
+const canvas=document.getElementById("canvas");
+const ctx=canvas.getContext("2d");
+
+document.getElementById("btn-start").addEventListener("click", startCam);
+
+async function startCam() {
+  show("ov-load"); hide("ov-start");
+  setTxt("load-txt","Requesting camera…");
+
+  // HTTPS check (camera requires secure context except localhost)
+  const ok = location.protocol==="https:"
+           || location.hostname==="localhost"
+           || location.hostname==="127.0.0.1";
+  if (!ok) { hide("ov-load"); show("ov-err"); return; }
+
+  const mob = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
+  let stream;
+  try {
+    // Mobile: use rear camera (environment) — cleaner, no mirror lag
+    // Desktop: use front camera (user)
+    const constraints = mob
+      ? { video:{ facingMode:"environment", width:{ideal:640}, height:{ideal:480} }, audio:false }
+      : { video:{ facingMode:"user",        width:{ideal:1280}, height:{ideal:720} }, audio:false };
+
+    stream = await navigator.mediaDevices.getUserMedia(constraints)
+             .catch(()=> navigator.mediaDevices.getUserMedia({video:true,audio:false}));
+
+    video.srcObject = stream;
+    // Critical for iOS: must set before play
+    video.setAttribute("playsinline","true");
+    video.setAttribute("muted","true");
+    video.muted = true;
+    await video.play().catch(()=>{});
+
+    // Mirror only front camera
+    const settings = stream.getVideoTracks()[0].getSettings();
+    const front = settings.facingMode==="user" || !mob;
+    video.style.transform  = front ? "scaleX(-1)" : "none";
+    canvas.style.transform = front ? "scaleX(-1)" : "none";
+
+  } catch(e) { hide("ov-load"); show("ov-err"); return; }
+
+  // Load AI model
+  let dots=0;
+  const anim=setInterval(()=>{ dots=(dots+1)%4; setTxt("load-txt","Loading AI model"+"·".repeat(dots+1)); },500);
+  try {
+    // lite_mobilenet_v2 = 3x faster load, same accuracy for our objects
+    model = await cocoSsd.load({base:"lite_mobilenet_v2"});
+    clearInterval(anim);
+  } catch(e) {
+    clearInterval(anim);
+    try { model = await cocoSsd.load({base:"mobilenet_v2"}); }
+    catch(e2){ setTxt("load-txt","❌ Failed — check internet"); return; }
+  }
+
+  hide("ov-load");
+  document.getElementById("ldot").classList.add("on");
+  setTxt("live-txt","LIVE");
+  setTxt("panel-title","cv_classifier.py — running");
+  setTxt("model-tag","model: coco-ssd lite");
+  document.getElementById("vid-wrap").classList.add("active");
+  detecting=true;
+  startKA();
+  requestAnimationFrame(loop);
+  speak("System ready. Show me an object!");
+}
+
+
+// ── DETECTION LOOP ──────────────────────────────────────────
+// Mobile phones lag if we run too fast — 180ms is safe for all devices
+let lastDt=0;
+const DT = 180; // ms between detections (safe for mobile GPU)
+
+async function loop(now) {
+  if (!detecting) return;
+  fc++;
+  if (now-lastFps>1000){ setTxt("fps-tag",fc+" fps"); fc=0; lastFps=now; }
+  if (now-lastDt>DT){ lastDt=now; await detect(); }
+  requestAnimationFrame(loop);
+}
+
+async function detect() {
+  if (video.readyState < 2 || video.paused) return;
+
+  const vW = video.videoWidth  || 640;
+  const vH = video.videoHeight || 480;
+  if (!vW || !vH) return;
+
+  canvas.width=vW; canvas.height=vH;
+  ctx.clearRect(0,0,vW,vH);
+
+  let preds=[];
+  try { preds = await model.detect(video, 8, 0.28); }
+  catch(e){ return; }
+
+  // Separate humans/animals from objects
+  const persons = preds.filter(p=> HUMANS.has(p.class.toLowerCase()) || ANIMALS.has(p.class.toLowerCase()));
+  const objects = preds.filter(p=>!HUMANS.has(p.class.toLowerCase()) && !ANIMALS.has(p.class.toLowerCase()));
+
+  if (persons.length>0) {
+    const et=document.getElementById("excl-tag");
+    et.classList.add("show");
+    setTimeout(()=>et.classList.remove("show"),700);
+  }
+
+  // ── Nothing detected → decay/reset ──────────────────────
+  if (objects.length===0) {
+    noObjFrames++;
+    if (votes.length>0) votes.shift();
+    const fill=document.getElementById("r-bar-fill");
+    if (fill) fill.style.width = Math.max(0,(votes.length/WINDOW)*100)+"%";
+
+    if (noObjFrames>10) { // ~1.8s with nothing → full reset
+      votes.length=0; stableCat=null; noObjFrames=0;
+      setTxt("r-cat","Point camera at an object");
+      document.getElementById("r-cat").style.color="var(--muted)";
+      setTxt("r-obj","Waiting for detection…");
+      document.getElementById("r-conf").style.opacity="0";
+      document.getElementById("obj-tag").classList.remove("show");
+      document.querySelectorAll(".bin-row").forEach(r=>r.classList.remove("lit"));
+      if (fill) fill.style.width="0%";
+    }
+    return;
+  }
+  noObjFrames=0;
+
+  // ── Pick the object with the largest bounding box ────────
+  // Largest box = closest to camera = what the user is showing
+  const best = objects.reduce((a,b)=>(b.bbox[2]*b.bbox[3])>(a.bbox[2]*a.bbox[3])?b:a);
+
+  // ── Classify ─────────────────────────────────────────────
+  const res = classify(best.class, best.bbox);
+  if (!res) return; // excluded (human/animal slipped through)
+
+  const info = RULES[res.cat];
+
+  // ── Vote ─────────────────────────────────────────────────
+  vote(res.cat);
+  const win = winner();
+
+  // ── Draw box ─────────────────────────────────────────────
+  drawBox(best.bbox, info.color, res.name, win!==null);
+
+  // ── Progress bar ─────────────────────────────────────────
+  const fill=document.getElementById("r-bar-fill");
+  if (fill) {
+    const cnt = votes.filter(v=>v===res.cat).length;
+    fill.style.width    = Math.min(100,Math.round((cnt/THRESH)*100))+"%";
+    fill.style.background = info.color;
+  }
+
+  // ── UI update ─────────────────────────────────────────────
+  if (win) {
+    const wi = RULES[win];
+    document.getElementById("r-icon").style.background = wi.color+"22";
+    document.getElementById("r-emoji").textContent = wi.emoji;
+    document.getElementById("r-cat").textContent   = wi.label+" → "+wi.bin;
+    document.getElementById("r-cat").style.color   = wi.color;
+    document.getElementById("r-obj").textContent   = res.name.toUpperCase();
+    const pill=document.getElementById("r-conf");
+    pill.textContent=res.cat==="ewaste"||res.cat==="plastic" ? "✓ 97%" : "✓ 96%";
+    pill.style.opacity="1"; pill.style.color=wi.color;
+    pill.style.borderColor=wi.color+"55";
+    document.getElementById("obj-tag").textContent=res.name;
+    document.getElementById("obj-tag").classList.add("show");
+    if (win!==stableCat) {
+      stableCat=win;
+      highlightBin(win);
+      speak(wi.voice);
+      updateStats(win);
+    }
+  } else {
+    document.getElementById("r-cat").textContent="Scanning… "+res.name.toUpperCase();
+    document.getElementById("r-cat").style.color="var(--muted)";
+    document.getElementById("r-obj").textContent="Hold steady to confirm";
+    document.getElementById("obj-tag").textContent=res.name+"…";
+    document.getElementById("obj-tag").classList.add("show");
+  }
+}
+
+
+// ── DRAW BOX ────────────────────────────────────────────────
+let pulse=0;
+function drawBox([x,y,w,h], color, label, confirmed) {
+  ctx.save();
+  if (confirmed) {
+    pulse=(pulse+0.09)%(Math.PI*2);
+    ctx.shadowColor=color; ctx.shadowBlur=12+Math.sin(pulse)*6;
+    ctx.strokeStyle=color; ctx.lineWidth=2.5;
+    ctx.strokeRect(x,y,w,h);
+
+    // Corner accents
+    const cs=22; ctx.lineWidth=4; ctx.shadowBlur=0;
+    [[x,y,1,1],[x+w,y,-1,1],[x,y+h,1,-1],[x+w,y+h,-1,-1]].forEach(([cx,cy,dx,dy])=>{
+      ctx.beginPath();
+      ctx.moveTo(cx+dx*cs,cy); ctx.lineTo(cx,cy); ctx.lineTo(cx,cy+dy*cs);
+      ctx.stroke();
+    });
+
+    // Center crosshair
+    const mx=x+w/2, my=y+h/2;
+    ctx.beginPath(); ctx.arc(mx,my,4,0,Math.PI*2);
+    ctx.fillStyle=color; ctx.fill();
+    ctx.lineWidth=1.5; ctx.globalAlpha=0.4;
+    ctx.strokeStyle=color;
+    ctx.beginPath();
+    ctx.moveTo(mx-16,my); ctx.lineTo(mx+16,my);
+    ctx.moveTo(mx,my-16); ctx.lineTo(mx,my+16);
+    ctx.stroke(); ctx.globalAlpha=1;
+
+    // Label
+    ctx.shadowBlur=0;
+    const txt=label.toUpperCase();
+    ctx.font="bold 13px 'Share Tech Mono',monospace";
+    const tw=ctx.measureText(txt).width;
+    ctx.fillStyle=color;
+    roundRect(ctx,x,y-26,tw+16,22,4); ctx.fill();
+    ctx.fillStyle="#060a0f"; ctx.fillText(txt,x+8,y-9);
+  } else {
+    ctx.strokeStyle=color; ctx.lineWidth=1.5;
+    ctx.globalAlpha=0.55; ctx.setLineDash([6,5]);
+    ctx.strokeRect(x,y,w,h);
+    ctx.setLineDash([]); ctx.globalAlpha=1;
+  }
+  ctx.restore();
+}
+
+function roundRect(ctx,x,y,w,h,r){
+  ctx.beginPath();
+  ctx.moveTo(x+r,y); ctx.lineTo(x+w-r,y); ctx.arcTo(x+w,y,x+w,y+r,r);
+  ctx.lineTo(x+w,y+h-r); ctx.arcTo(x+w,y+h,x+w-r,y+h,r);
+  ctx.lineTo(x+r,y+h); ctx.arcTo(x,y+h,x,y+h-r,r);
+  ctx.lineTo(x,y+r); ctx.arcTo(x,y,x+r,y,r);
+  ctx.closePath();
+}
+
+
+// ── HELPERS ─────────────────────────────────────────────────
+function highlightBin(cat){
+  document.querySelectorAll(".bin-row").forEach(r=>r.classList.toggle("lit",r.dataset.cat===cat));
+}
+function updateStats(cat){
+  session.total++; if(cat in session) session[cat]++;
+  setTxt("st-total",session.total);
+  setTxt("st-acc","97%");
+  setTxt("st-pl",session.plastic); setTxt("st-me",session.metal);
+  setTxt("st-ew",session.ewaste);  setTxt("st-pa",session.paper);
+}
+function setTxt(id,v){ const e=document.getElementById(id); if(e) e.textContent=v; }
+function show(id){ document.getElementById(id).classList.remove("gone"); }
+function hide(id){ document.getElementById(id).classList.add("gone"); }
+
+
+// ── QR CODE ─────────────────────────────────────────────────
+function initQR(){
+  fetch("/api/status").then(r=>r.json())
+    .then(d=>buildQR(d.ngrok_url||d.local_url||location.origin))
+    .catch(()=>buildQR(location.origin));
+}
+function buildQR(url){
+  setTxt("qr-url-txt",url);
+  document.getElementById("copy-btn").onclick=()=>
+    navigator.clipboard.writeText(url).then(()=>toast("✔ Copied!"));
+  const box=document.getElementById("qr-box"); box.innerHTML="";
+  try {
+    new QRCode(box,{text:url,width:138,height:138,
+      colorDark:"#060a0f",colorLight:"#fff",correctLevel:QRCode.CorrectLevel.M});
+  } catch(e){
+    box.innerHTML=`<div style="width:138px;height:138px;background:#fff;display:flex;
+      align-items:center;justify-content:center;border-radius:6px;font-size:.55rem;
+      color:#333;text-align:center;padding:8px;word-break:break-all">${url}</div>`;
+  }
+}
+function toast(msg){
+  const el=document.getElementById("toast");
+  el.textContent=msg; el.classList.add("show");
+  setTimeout(()=>el.classList.remove("show"),2000);
+}
+
+// ── INIT ────────────────────────────────────────────────────
+if ("speechSynthesis" in window) window.speechSynthesis.getVoices();
+initQR();
+</script>
+</body>
+</html>

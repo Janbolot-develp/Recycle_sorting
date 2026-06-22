@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>RecycleAI — QR Access</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&family=Share+Tech+Mono&display=swap" rel="stylesheet"/>
+  <style>
+    :root{
+      --bg:#060a0f;--accent:#00e5ff;--green:#00e676;
+      --border:#1a2a3a;--text:#ddeeff;--muted:#3a5570;
+    }
+    *{margin:0;padding:0;box-sizing:border-box}
+    body{
+      background:var(--bg);color:var(--text);
+      font-family:'Share Tech Mono',monospace;
+      min-height:100vh;display:flex;flex-direction:column;
+      align-items:center;justify-content:center;
+      gap:36px;padding:40px 20px;
+    }
+    body::before{
+      content:'';position:fixed;inset:0;pointer-events:none;
+      background-image:
+        linear-gradient(rgba(0,229,255,.04) 1px,transparent 1px),
+        linear-gradient(90deg,rgba(0,229,255,.04) 1px,transparent 1px);
+      background-size:50px 50px;
+    }
+    .logo{
+      font-family:'Orbitron',monospace;
+      font-size:2.2rem;font-weight:900;
+      color:var(--accent);
+      text-shadow:0 0 30px rgba(0,229,255,.5);
+      letter-spacing:4px;
+      text-align:center;
+    }
+    .logo span{color:var(--green)}
+
+    .qr-card{
+      background:#0c1219;
+      border:2px solid var(--border);
+      border-radius:20px;
+      padding:32px;
+      display:flex;flex-direction:column;
+      align-items:center;gap:20px;
+      box-shadow:0 0 60px rgba(0,229,255,.1);
+    }
+    #qr-big{
+      background:#fff;
+      padding:12px;border-radius:12px;
+    }
+
+    .url-box{
+      font-size:.85rem;color:var(--accent);
+      word-break:break-all;text-align:center;
+      max-width:380px;line-height:1.6;
+      border:1px solid var(--border);
+      border-radius:8px;padding:10px 16px;
+    }
+
+    .instruction{
+      font-size:.8rem;color:var(--muted);
+      text-align:center;line-height:1.8;
+      max-width:340px;
+    }
+    .instruction span{color:var(--text)}
+
+    .bins{
+      display:flex;gap:12px;flex-wrap:wrap;justify-content:center;
+    }
+    .bin-chip{
+      display:flex;align-items:center;gap:6px;
+      border:1px solid var(--border);
+      border-radius:6px;padding:6px 12px;
+      font-size:.75rem;
+    }
+    .bin-chip .dot{width:10px;height:10px;border-radius:50%}
+
+    .back-btn{
+      font-family:'Orbitron',monospace;
+      font-size:.75rem;letter-spacing:2px;
+      padding:10px 28px;border-radius:6px;
+      border:1px solid var(--border);
+      background:transparent;color:var(--muted);
+      cursor:pointer;transition:all .2s;text-decoration:none;
+      display:inline-block;
+    }
+    .back-btn:hover{border-color:var(--accent);color:var(--accent)}
+  </style>
+</head>
+<body>
+  <div class="logo">Recycle<span>AI</span></div>
+
+  <div class="qr-card">
+    <div style="font-size:.7rem;letter-spacing:2px;color:var(--muted)">// SCAN TO JOIN ON YOUR PHONE</div>
+    <div id="qr-big"></div>
+    <div class="url-box" id="url-display">{{ ngrok_url or local_url or 'Loading…' }}</div>
+    <div class="instruction">
+      <span>1.</span> Open your phone camera<br>
+      <span>2.</span> Point at the QR code<br>
+      <span>3.</span> Tap the link to open<br>
+      <span>4.</span> Allow camera access<br>
+      <span>5.</span> Show any object — AI classifies it!
+    </div>
+  </div>
+
+  <div class="bins">
+    <div class="bin-chip"><div class="dot" style="background:#2979ff"></div>Plastic → Blue</div>
+    <div class="bin-chip"><div class="dot" style="background:#b0bec5"></div>Metal → Grey</div>
+    <div class="bin-chip"><div class="dot" style="background:#ff6d00"></div>E-Waste → Orange</div>
+    <div class="bin-chip"><div class="dot" style="background:#ffd740"></div>Paper → Yellow</div>
+    <div class="bin-chip"><div class="dot" style="background:#78909c"></div>General → Green</div>
+  </div>
+
+  <a href="/" class="back-btn">← BACK TO APP</a>
+
+  <script>
+    const url = "{{ ngrok_url or '' }}" || "{{ local_url or '' }}" || window.location.origin;
+    document.getElementById("url-display").textContent = url;
+
+    fetch("/api/status").then(r=>r.json()).then(d=>{
+      const finalUrl = d.ngrok_url || d.local_url || url;
+      document.getElementById("url-display").textContent = finalUrl;
+      new QRCode(document.getElementById("qr-big"),{
+        text: finalUrl,
+        width: 280, height: 280,
+        colorDark:"#060a0f", colorLight:"#ffffff",
+        correctLevel: QRCode.CorrectLevel.H
+      });
+    }).catch(()=>{
+      new QRCode(document.getElementById("qr-big"),{
+        text: url || window.location.href,
+        width: 280, height: 280,
+        colorDark:"#060a0f", colorLight:"#ffffff",
+        correctLevel: QRCode.CorrectLevel.H
+      });
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html>
+<head>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+
+<body>
+
+<h1>📱 Scan Waste</h1>
+
+<video id="video" autoplay playsinline></video>
+<button onclick="start()">Start Camera</button>
+
+<div id="result">Waiting...</div>
+
+<script>
+let video = document.getElementById("video");
+
+async function start(){
+    let stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "environment" }
+    });
+
+    video.srcObject = stream;
+
+    setInterval(capture, 500);
+}
+
+async function capture(){
+
+    let canvas = document.createElement("canvas");
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+
+    let ctx = canvas.getContext("2d");
+    ctx.drawImage(video,0,0);
+
+    let data = canvas.toDataURL("image/jpeg");
+
+    let res = await fetch("/predict", {
+        method: "POST",
+        headers: {"Content-Type":"application/json"},
+        body: JSON.stringify({image: data})
+    });
+
+    let json = await res.json();
+
+    document.getElementById("result").innerText =
+        json.label + " → " + json.bin;
+
+    // glow effect
+    document.body.style.background =
+        json.label === "plastic" ? "#001a33" :
+        json.label === "metal" ? "#222" :
+        json.label === "ewaste" ? "#330000" :
+        "#111";
+}
+</script>
+
+</body>
+</html>
